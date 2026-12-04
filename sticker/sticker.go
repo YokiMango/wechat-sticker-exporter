@@ -5,8 +5,6 @@ package sticker
 import (
 	"bytes"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,34 +13,8 @@ import (
 	"time"
 
 	"github.com/antchfx/xmlquery"
-	"github.com/avast/retry-go"
 	log "github.com/sirupsen/logrus"
 )
-
-var _client *http.Client
-
-type Sticker struct {
-	ID  string
-	URL string
-	// EncryptedPath is the expected path of the encrypted sticker on disk. We
-	// use this to determine Mtime.
-	EncryptedPath string
-	// DownloadedPath is the on disk path of the downloaded sticker. It is set
-	// only after a successful call to DownloadTo().
-	DownloadedPath string
-	Mtime          time.Time
-}
-
-func init() {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DialContext = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
-	transport.TLSHandshakeTimeout = 5 * time.Second
-	transport.ResponseHeaderTimeout = 5 * time.Second
-	_client = &http.Client{
-		Transport: transport,
-		Timeout:   30 * time.Second,
-	}
-}
 
 func ExtractStickerMetadata() (stickers []Sticker, err error) {
 	// Look for ~/Library/Containers/com.tencent.xinWeChat/Data/Library/Application Support/com.tencent.xinWeChat/2.0b4.0.9/<alphanumeric>/Stickers/fav.archive.
@@ -167,66 +139,4 @@ func plistToXml(plistPath string) (xmlcontent []byte, err error) {
 		return
 	}
 	return
-}
-
-func httpGetWithRetries(url string, retries uint) (content []byte, err error) {
-	err = retry.Do(
-		func() error {
-			content, err = httpGet(url)
-			if err != nil {
-				log.Warn(err)
-			}
-			return err
-		},
-		retry.Attempts(retries),
-		retry.Delay(3*time.Second),
-		retry.DelayType(retry.FixedDelay),
-	)
-	return
-}
-
-func httpGet(url string) (content []byte, err error) {
-	resp, err := _client.Get(url)
-	if err != nil {
-		err = fmt.Errorf("GET %s: %w", url, err)
-		return
-	}
-	defer resp.Body.Close()
-	code := resp.StatusCode
-	if code != 200 {
-		err = fmt.Errorf("GET %s: HTTP %d", url, code)
-		if code >= 400 && code < 500 {
-			err = retry.Unrecoverable(err)
-		}
-		return
-	}
-	content, err = io.ReadAll(resp.Body)
-	if err != nil {
-		err = fmt.Errorf("GET %s: failed to read response body: %w", url, err)
-		return
-	}
-	return
-}
-
-func atomicWriteFile(name string, data []byte, perm os.FileMode) error {
-	tmpfile, err := os.CreateTemp(filepath.Dir(name), filepath.Base(name)+".*")
-	if err != nil {
-		return fmt.Errorf("failed to create tmp file %q: %w", name+".*", err)
-	}
-	tmppath := tmpfile.Name()
-	defer func() { _ = os.Remove(tmppath) }()
-	_, err = tmpfile.Write(data)
-	if err != nil {
-		return fmt.Errorf("failed to write to tmp file %q: %w", tmppath, err)
-	}
-	if err := tmpfile.Chmod(perm); err != nil {
-		return fmt.Errorf("failed to chmod tmp file %q to %s: %w", tmppath, perm, err)
-	}
-	if err := tmpfile.Close(); err != nil {
-		return fmt.Errorf("failed to close tmp file %q: %w", tmppath, err)
-	}
-	if err := os.Rename(tmppath, name); err != nil {
-		return fmt.Errorf("failed to rename tmp file %q to %q: %w", tmppath, name, err)
-	}
-	return nil
 }
