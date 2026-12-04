@@ -203,17 +203,15 @@ func downloadCandidates(rawURL string) []string {
 	var out []string
 	seen := make(map[string]bool)
 	push := func(u string) {
+		// vweixinf.tc.qq.com 的证书不含该域名，会稳定 TLS 失败；
+		// wxapp.tc.qq.com 是等价备用域名，直接替换以省去每次重试的等待。
+		if parsed, err := url.Parse(u); err == nil && parsed.Host == "vweixinf.tc.qq.com" {
+			parsed.Host = "wxapp.tc.qq.com"
+			u = parsed.String()
+		}
 		if !seen[u] {
 			seen[u] = true
 			out = append(out, u)
-		}
-		parsed, err := url.Parse(u)
-		if err == nil && parsed.Host == "vweixinf.tc.qq.com" {
-			parsed.Host = "wxapp.tc.qq.com"
-			if !seen[parsed.String()] {
-				seen[parsed.String()] = true
-				out = append(out, parsed.String())
-			}
 		}
 	}
 	push(rawURL)

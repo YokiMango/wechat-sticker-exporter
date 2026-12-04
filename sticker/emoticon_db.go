@@ -22,7 +22,7 @@ import (
 const (
 	dbPageSize   = 4096
 	dbSaltSize   = 16
-	dbReserve    = 96 // IV(16) + HMAC-SHA512(64)，按 AES 块大小对齐
+	dbReserve    = 80 // IV(16) + HMAC-SHA512(64)，已是 AES 块大小(16)的整数倍
 	dbIVSize     = 16
 	dbHMACSize   = 64
 	dbPBKDF2Iter = 256000
