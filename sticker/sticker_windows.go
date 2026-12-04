@@ -100,9 +100,8 @@ func (s *Sticker) DownloadTo(dir string) error {
 	}
 	ext := s.Ext
 	if ext == "" {
-		var ok bool
-		ext, ok = detectImageExtFromBytes(content)
-		if !ok {
+		ext = detectImageExtFromBytes(content)
+		if ext == "" {
 			return fmt.Errorf("sticker %s: unrecognized image format in %q", s.ID, s.EncryptedPath)
 		}
 	}
@@ -196,22 +195,6 @@ func detectImageExt(path string) (string, bool) {
 	if err != nil && n == 0 {
 		return "", false
 	}
-	return detectImageExtFromBytes(buf[:n])
-}
-
-func detectImageExtFromBytes(data []byte) (string, bool) {
-	switch {
-	case len(data) >= 6 && (string(data[:6]) == "GIF87a" || string(data[:6]) == "GIF89a"):
-		return ".gif", true
-	case len(data) >= 8 && string(data[:8]) == "\x89PNG\r\n\x1a\n":
-		return ".png", true
-	case len(data) >= 3 && data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff:
-		return ".jpg", true
-	case len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP":
-		return ".webp", true
-	case len(data) >= 2 && data[0] == 'B' && data[1] == 'M':
-		return ".bmp", true
-	default:
-		return "", false
-	}
+	ext := detectImageExtFromBytes(buf[:n])
+	return ext, ext != ""
 }

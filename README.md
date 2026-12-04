@@ -1,58 +1,89 @@
 # 微信表情包导出工具
 
-支持 macOS 与 Windows，把微信本地保存的自定义表情导出为可直接查看的图片文件。
+导出微信收藏/自定义表情为可直接查看的图片文件，支持 macOS、Windows（微信 3.x 与 4.x）。
+
+部分实现参考了 [liusheng22/export-wechat-emoji](https://github.com/liusheng22/export-wechat-emoji)：4.x 的 `xwechat_files` 数据目录、`emoticon.db` 解密与 URL 提取、按 `m` 参数命名、分组导出、`stodownload` 链接回退。
 
 ## 原理
 
-### macOS
+### macOS（微信 3.x）
 
-微信（Mac App Store版）会生成一个plist：`~/Library/Containers/com.tencent.xinWeChat/Data/Library/Application Support/com.tencent.xinWeChat/<version>/<hex_id>/Stickers/fav.archive`，其中`<version>`如`2.0b4.0.9`，`<hex_id>`应该是对应微信账户的一个32位hex字符串。这是一个binary plist，用plutil转换为xml后包含了所有保存的表情包的ID和下载URL。
+微信会生成 `~/Library/Containers/com.tencent.xinWeChat/Data/Library/Application Support/com.tencent.xinWeChat/<version>/<hex_id>/Stickers/fav.archive`，这是 binary plist，转换后包含表情 ID 和下载 URL。工具下载图片，并用 `Persistence` 下加密文件的 mtime 作为排序依据。
 
-注意微信本身将下载的表情包存在同文件夹下的`Persistence`（保存的）和`NonPersistence`（未保存临时的）目录下，但全部加密了，没什么用。唯一的作用是`Persistence`目录下文件的mtime可以告诉我们每个表情包是什么时候下载的，这个信息`fav.archive`里没有。
+### Windows 微信 3.x
 
-综上，macOS 版读取表情包ID和URL后进行下载，并尽量把文件mtime改成相应加密文件的mtime，以便查找最新表情。
-
-### Windows
-
-微信 3.x 把自定义表情以原始 GIF/PNG/JPEG 格式存放在：
+自定义表情以原始 GIF/PNG/JPEG 格式存放在：
 
 ```
 %USERPROFILE%\Documents\WeChat Files\<微信ID>\FileStorage\CustomEmotion
 ```
 
-Windows 版直接扫描这些目录，通过文件头识别图片格式并复制到 `data` 目录，同时保留源文件的修改时间。
+工具扫描这些目录，通过文件头识别格式并复制到导出目录，同时保留源文件修改时间。
 
-> 注意：微信 4.x 的收藏表情使用加密的 `.dat`/`wxgf` 格式，密钥需要从微信进程内存中获取，本工具无法直接识别，会跳过这些文件。
+### 微信 4.x（macOS / Windows）
 
-## 使用
+4.x 把收藏表情信息放在 `xwechat_files/<wxid>/db_storage/emoticon/emoticon.db`，这是一个 SQLCipher 加密数据库。工具可以：
 
-```
-go build
-./wechat-sticker-exporter          # Windows 上为 wechat-sticker-exporter.exe
-```
+1. 用提供的 64 位 hex db key 解密数据库（含 WAL 重放）；
+2. 从 `kFavEmoticonOrderTable` / `kCustomEmoticonOrderTable` / `kNonStoreEmoticonTable` 提取链接，优先选择 `stodownload`、`wxapp.tc.qq.com` 等可直接下载的 URL；
+3. 按链接中的 `m` 参数命名文件，并对 `stodownload` 链接尝试 `.gif/.jpg/.png/.webp` 变体和 `wxapp.tc.qq.com` 备用域名。
 
-下载/导出的图片保存在可执行文件同级的 `data` 目录下，可以用 `ls -lt data`（Windows PowerShell: `Get-ChildItem data | Sort-Object LastWriteTime -Descending`）按修改时间倒序排列。
-
-### Windows 自定义路径
-
-如果微信数据目录不在默认的 `Documents\WeChat Files`，可以用环境变量指定：
-
-```powershell
-$env:WECHAT_FILES_DIR = "D:\WeChat Files"
-.\wechat-sticker-exporter.exe
-```
-
-也可以直接指定到某个 `CustomEmotion` 目录：
-
-```powershell
-$env:WECHAT_FILES_DIR = "D:\WeChat Files\wxid_xxx\FileStorage\CustomEmotion"
-.\wechat-sticker-exporter.exe
-```
+> 注意：本工具**不会**从微信进程内存中自动抓取 db key。你需要用其他工具（例如参考项目的 `wxemoticon key` 命令）先取得 key，再通过 `-key` 或 `WECHAT_EMOTICON_KEY` 提供。
 
 ## 构建
 
-项目需要 Go 1.18 或更高版本。macOS 版含平台专属代码，在 Windows 上构建时只会编译 Windows 实现；如需交叉编译 macOS 版本：
+需要 Go 1.26 或更高版本。
 
 ```
+go build
 GOOS=darwin GOARCH=amd64 go build -o wechat-sticker-exporter-darwin-amd64
+```
+
+## 使用
+
+二进制默认导出到可执行文件同级的 `data` 目录。
+
+```powershell
+# 微信 3.x：自动扫描默认目录
+.\wechat-sticker-exporter.exe
+
+# 指定微信 3.x 数据目录
+.\wechat-sticker-exporter.exe -data-dir "D:\WeChat Files"
+
+# 列出微信 4.x 账号
+.\wechat-sticker-exporter.exe -list-accounts
+
+# 用 db key 导出微信 4.x 收藏表情
+.\wechat-sticker-exporter.exe -key "<64位hex>" -wxid "wxid_xxx"
+
+# 每 50 张分一个子目录，并保存 URL 列表方便离线重试
+.\wechat-sticker-exporter.exe -key "<64位hex>" -group-size 50 -write-urls urls.txt
+
+# 从 URL 列表离线导出（文件内容为 id<TAB>url，或每行一个 url）
+.\wechat-sticker-exporter.exe -urls-file urls.txt
+
+# 自定义输出目录、跳过已存在文件策略
+.\wechat-sticker-exporter.exe -out-dir "D:\export" -no-skip
+```
+
+### 参数
+
+| 参数 | 说明 |
+| --- | --- |
+| `-data-dir` | 微信数据目录；3.x 为 `WeChat Files`，4.x 为 `xwechat_files` |
+| `-wxid` | 4.x 账号目录名，多账号时用于指定 |
+| `-key` | 4.x `emoticon.db` 的 64 位 hex key |
+| `-out-dir` | 导出目录，默认可执行文件同级 `data` |
+| `-group-size` | 每组张数，`0` 表示不分组；建议 `50` 便于导入飞书/企微/钉钉 |
+| `-urls-file` | 从链接文件导入并下载 |
+| `-write-urls` | 把提取到的链接写入 `id<TAB>url` 文件 |
+| `-no-skip` | 已存在文件也重新下载 |
+| `-list-accounts` | 列出 4.x 数据目录中的账号并退出 |
+
+对应环境变量：`WECHAT_FILES_DIR`、`WECHAT_WXID`、`WECHAT_EMOTICON_KEY`、`WECHAT_EXPORT_OUT_DIR`。
+
+## 测试
+
+```
+go test ./...
 ```
