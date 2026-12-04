@@ -2,6 +2,10 @@
 
 导出微信收藏/自定义表情为可直接查看的图片文件，支持 macOS、Windows（微信 3.x 与 4.x）。
 
+> **第一次使用？** 先看 [零基础全流程指南](GETTING_STARTED.md)：从判断微信版本、获取 db key、导出表情，到第一次注册 GitHub、克隆仓库、提交和推送，每一步都有可复制的命令。
+>
+> **安全提醒**：微信 4.x 的 db key 是敏感信息，不要发给别人，也不要提交到仓库或写进脚本；导出的 `data/`、`urls.txt` 和编译产物同样不应提交。
+
 部分实现参考了 [liusheng22/export-wechat-emoji](https://github.com/liusheng22/export-wechat-emoji)：4.x 的 `xwechat_files` 数据目录、`emoticon.db` 解密与 URL 提取、按 `m` 参数命名、分组导出、`stodownload` 链接回退。
 
 ## 原理
@@ -28,7 +32,7 @@
 2. 从 `kFavEmoticonOrderTable` / `kCustomEmoticonOrderTable` / `kNonStoreEmoticonTable` 提取链接，优先选择 `stodownload`、`wxapp.tc.qq.com` 等可直接下载的 URL；
 3. 按链接中的 `m` 参数命名文件，并对 `stodownload` 链接尝试 `.gif/.jpg/.png/.webp` 变体和 `wxapp.tc.qq.com` 备用域名。
 
-> 注意：本工具**不会**从微信进程内存中自动抓取 db key。你需要用其他工具（例如参考项目的 `wxemoticon key` 命令）先取得 key，再通过 `-key` 或 `WECHAT_EMOTICON_KEY` 提供。
+> 注意：本工具**不会**从微信进程内存中自动抓取 db key。你需要用其他工具（例如参考项目的 `wxemoticon key` 命令）先取得 key，再通过 `-key` 或 `WECHAT_EMOTICON_KEY` 提供。完整取 key 步骤见 [零基础全流程指南 · 1.4](GETTING_STARTED.md#14-微信-4x先取-db-key再导出)。
 
 ## 构建
 
